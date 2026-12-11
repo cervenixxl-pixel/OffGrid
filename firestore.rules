@@ -1,0 +1,226 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Security Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.userId == request.auth.uid &&
+             isBoundedString(data.displayName, 1, 80) &&
+             (!('email' in data) || isBoundedString(data.email, 3, 160)) &&
+             (!('photoUrl' in data) || isBoundedString(data.photoUrl, 1, 500)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDeskConfig(data) {
+      return data.userId == request.auth.uid &&
+             isBoundedString(data.profileId, 1, 64) &&
+             data.profileId.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.marketModel in ['YELLOWGRID_VPP', 'SELF_DISPATCH_PZU'] &&
+             (!('strategyPreset' in data) || data.strategyPreset in ['SAFE', 'BALANCED', 'AGGRESSIVE']) &&
+             data.buyTriggerRon is number && data.buyTriggerRon >= 0.0 && data.buyTriggerRon <= 5.0 &&
+             data.sellTriggerRon is number && data.sellTriggerRon >= 0.0 && data.sellTriggerRon <= 6.0 &&
+             data.socFloorPercent is number && data.socFloorPercent >= 5.0 && data.socFloorPercent <= 80.0 &&
+             data.agentEnabled is bool &&
+             data.negativePriceGuardEnabled is bool &&
+             data.autoTradeEquitiesEnabled is bool &&
+             data.solarRegion in ['BUCHAREST', 'CONSTANTA'] &&
+             data.skyCondition in ['CLEAR', 'PARTLY_CLOUDY', 'OVERCAST'] &&
+             data.solarSmartChargeEnabled is bool &&
+             data.currentSocPercent is number && data.currentSocPercent >= 0.0 && data.currentSocPercent <= 100.0 &&
+             data.gridSessionPnlRon is number && data.gridSessionPnlRon >= -1000000.0 && data.gridSessionPnlRon <= 1000000.0 &&
+             data.realizedEquityPnlRon is number && data.realizedEquityPnlRon >= -1000000.0 && data.realizedEquityPnlRon <= 1000000.0 &&
+             data.neutralConditionsLocked is bool &&
+             data.autoApplyConsensus is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLedgerEntry(data) {
+      return data.userId == request.auth.uid &&
+             isBoundedString(data.slotLabel, 1, 16) &&
+             data.side in ['BUY', 'HOLD', 'SELL'] &&
+             data.instrumentType in ['PZU_GRID', 'EQUITY'] &&
+             isBoundedString(data.instrumentTitle, 1, 120) &&
+             isBoundedString(data.rationale, 1, 300) &&
+             isBoundedString(data.quantityLabel, 1, 60) &&
+             isBoundedString(data.priceLabel, 1, 60) &&
+             data.netRon is number && data.netRon >= -1000000.0 && data.netRon <= 1000000.0 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidOpenBotFrame(data) {
+      return data.userId == request.auth.uid &&
+             data.cycleNumber is int && data.cycleNumber >= 1 && data.cycleNumber <= 1000000 &&
+             isBoundedString(data.slotLabel, 1, 16) &&
+             isBoundedString(data.timestampLabel, 1, 16) &&
+             data.fromAgent in ['OB_GRID', 'OB_RISK', 'OB_EXEC'] &&
+             data.toLabel in ['OB-GRID', 'OB-RISK', 'OB-EXEC', 'ALL'] &&
+             data.messageType in ['TELEMETRY', 'ANALYSIS', 'CHALLENGE', 'PROPOSAL', 'CONSENSUS', 'EXECUTED'] &&
+             data.conditionTag in ['NEUTRAL', 'ADAPTIVE'] &&
+             isBoundedString(data.headline, 1, 120) &&
+             isBoundedString(data.body, 1, 600) &&
+             isBoundedString(data.metricPill, 1, 48) &&
+             data.confidencePercent is int && data.confidencePercent >= 0 && data.confidencePercent <= 100 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       isOwner(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+      // Synced VoltGrid RO desk configuration
+      match /desk_config/{configId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(configId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(configId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'profileId', 'marketModel',
+                           'buyTriggerRon', 'sellTriggerRon', 'socFloorPercent',
+                           'agentEnabled', 'negativePriceGuardEnabled', 'autoTradeEquitiesEnabled',
+                           'solarRegion', 'skyCondition', 'solarSmartChargeEnabled',
+                           'currentSocPercent', 'gridSessionPnlRon', 'realizedEquityPnlRon',
+                           'neutralConditionsLocked', 'autoApplyConsensus',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'profileId', 'marketModel', 'strategyPreset',
+                           'buyTriggerRon', 'sellTriggerRon', 'socFloorPercent',
+                           'agentEnabled', 'negativePriceGuardEnabled', 'autoTradeEquitiesEnabled',
+                           'solarRegion', 'skyCondition', 'solarSmartChargeEnabled',
+                           'currentSocPercent', 'gridSessionPnlRon', 'realizedEquityPnlRon',
+                           'neutralConditionsLocked', 'autoApplyConsensus',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidDeskConfig(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(configId) &&
+                         isValidDeskConfig(incoming()) &&
+                         isOwner(userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'profileId', 'marketModel', 'strategyPreset',
+                           'buyTriggerRon', 'sellTriggerRon', 'socFloorPercent',
+                           'agentEnabled', 'negativePriceGuardEnabled', 'autoTradeEquitiesEnabled',
+                           'solarRegion', 'skyCondition', 'solarSmartChargeEnabled',
+                           'currentSocPercent', 'gridSessionPnlRon', 'realizedEquityPnlRon',
+                           'neutralConditionsLocked', 'autoApplyConsensus',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(configId) && isOwner(userId);
+      }
+
+      // Synced execution ledger (append-only records, deletable on reset)
+      match /ledger_entries/{entryId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(entryId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(entryId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'slotLabel', 'side', 'instrumentType',
+                           'instrumentTitle', 'rationale', 'quantityLabel',
+                           'priceLabel', 'netRon', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'slotLabel', 'side', 'instrumentType',
+                           'instrumentTitle', 'rationale', 'quantityLabel',
+                           'priceLabel', 'netRon', 'createdAt'
+                         ]) &&
+                         isValidLedgerEntry(incoming());
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(entryId) && isOwner(userId);
+      }
+
+      // Synced OpenBot inter-agent communication bus frames (append-only, deletable on clear)
+      match /openbot_frames/{frameId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(frameId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(frameId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'cycleNumber', 'slotLabel', 'timestampLabel',
+                           'fromAgent', 'toLabel', 'messageType', 'conditionTag',
+                           'headline', 'body', 'metricPill', 'confidencePercent',
+                           'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'cycleNumber', 'slotLabel', 'timestampLabel',
+                           'fromAgent', 'toLabel', 'messageType', 'conditionTag',
+                           'headline', 'body', 'metricPill', 'confidencePercent',
+                           'createdAt'
+                         ]) &&
+                         isValidOpenBotFrame(incoming());
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(frameId) && isOwner(userId);
+      }
+    }
+  }
+}

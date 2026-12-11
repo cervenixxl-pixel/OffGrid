@@ -1,0 +1,148 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated VoltGrid RO operator profile scoped to the signed-in Google user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching the document ID." },
+        "displayName": { "type": "string", "description": "Operator display name (1-80 chars)." },
+        "email": { "type": "string", "format": "email", "description": "Optional verified Google email (private to owner)." },
+        "photoUrl": { "type": "string", "format": "uri", "description": "Optional avatar URL." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "VoltGridConfig": {
+      "title": "VoltGridConfig",
+      "description": "Persisted BESS hardware profile, arbitrage triggers, solar settings, session metrics, and OpenBot preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "profileId": { "type": "string", "description": "Active BessCatalog hardware profile identifier." },
+        "marketModel": { "type": "string", "enum": ["YELLOWGRID_VPP", "SELF_DISPATCH_PZU"] },
+        "strategyPreset": { "type": "string", "enum": ["SAFE", "BALANCED", "AGGRESSIVE"] },
+        "buyTriggerRon": { "type": "number", "description": "Auto-buy PZU threshold in RON/kWh." },
+        "sellTriggerRon": { "type": "number", "description": "Auto-sell PZU threshold in RON/kWh." },
+        "socFloorPercent": { "type": "number", "description": "Backup reserve state-of-charge floor percentage." },
+        "agentEnabled": { "type": "boolean", "description": "Whether autonomous arbitrage stepping is enabled." },
+        "negativePriceGuardEnabled": { "type": "boolean", "description": "Whether YellowBox negative-price protection is active." },
+        "autoTradeEquitiesEnabled": { "type": "boolean", "description": "Whether paper equity auto-signaling is enabled." },
+        "solarRegion": { "type": "string", "enum": ["BUCHAREST", "CONSTANTA"] },
+        "skyCondition": { "type": "string", "enum": ["CLEAR", "PARTLY_CLOUDY", "OVERCAST"] },
+        "solarSmartChargeEnabled": { "type": "boolean", "description": "Whether regional solar PV offsets morning grid charging." },
+        "currentSocPercent": { "type": "number", "description": "Last saved battery state of charge percentage." },
+        "gridSessionPnlRon": { "type": "number", "description": "Cumulative grid arbitrage session P&L in RON." },
+        "realizedEquityPnlRon": { "type": "number", "description": "Realized paper equity P&L in RON." },
+        "neutralConditionsLocked": { "type": "boolean", "description": "Whether OpenBot neutral baseline weighting is locked." },
+        "autoApplyConsensus": { "type": "boolean", "description": "Whether OpenBot OB-EXEC consensus auto-applies to controls." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "profileId",
+        "marketModel",
+        "buyTriggerRon",
+        "sellTriggerRon",
+        "socFloorPercent",
+        "agentEnabled",
+        "negativePriceGuardEnabled",
+        "autoTradeEquitiesEnabled",
+        "solarRegion",
+        "skyCondition",
+        "solarSmartChargeEnabled",
+        "currentSocPercent",
+        "gridSessionPnlRon",
+        "realizedEquityPnlRon",
+        "neutralConditionsLocked",
+        "autoApplyConsensus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LedgerEntry": {
+      "title": "LedgerEntry",
+      "description": "Synced grid dispatch or paper equity execution entry logged by the user or autonomous agents.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "slotLabel": { "type": "string", "description": "15-minute OPCOM PZU slot label (e.g. 10:00)." },
+        "side": { "type": "string", "enum": ["BUY", "HOLD", "SELL"] },
+        "instrumentType": { "type": "string", "enum": ["PZU_GRID", "EQUITY"] },
+        "instrumentTitle": { "type": "string", "description": "Display name of traded battery or equity instrument." },
+        "rationale": { "type": "string", "description": "Brief execution rationale." },
+        "quantityLabel": { "type": "string", "description": "Formatted energy or share quantity." },
+        "priceLabel": { "type": "string", "description": "Formatted execution price." },
+        "netRon": { "type": "number", "description": "Net cashflow impact in RON." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "slotLabel",
+        "side",
+        "instrumentType",
+        "instrumentTitle",
+        "rationale",
+        "quantityLabel",
+        "priceLabel",
+        "netRon",
+        "createdAt"
+      ]
+    },
+    "OpenBotFrame": {
+      "title": "OpenBotFrame",
+      "description": "Persisted inter-agent OpenBot communication bus message produced by OB-GRID, OB-RISK, or OB-EXEC.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "cycleNumber": { "type": "integer", "description": "Sequential OpenBot negotiation cycle number." },
+        "slotLabel": { "type": "string", "description": "15-minute OPCOM PZU slot label." },
+        "timestampLabel": { "type": "string", "description": "Formatted local HH:mm:ss emission label." },
+        "fromAgent": { "type": "string", "enum": ["OB_GRID", "OB_RISK", "OB_EXEC"] },
+        "toLabel": { "type": "string", "enum": ["OB-GRID", "OB-RISK", "OB-EXEC", "ALL"] },
+        "messageType": { "type": "string", "enum": ["TELEMETRY", "ANALYSIS", "CHALLENGE", "PROPOSAL", "CONSENSUS", "EXECUTED"] },
+        "conditionTag": { "type": "string", "enum": ["NEUTRAL", "ADAPTIVE"] },
+        "headline": { "type": "string", "description": "Short engineering summary line." },
+        "body": { "type": "string", "description": "Agent communication text." },
+        "metricPill": { "type": "string", "description": "Highlighted telemetry pill string." },
+        "confidencePercent": { "type": "integer", "description": "Confidence percentage (0-100)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "cycleNumber",
+        "slotLabel",
+        "timestampLabel",
+        "fromAgent",
+        "toLabel",
+        "messageType",
+        "conditionTag",
+        "headline",
+        "body",
+        "metricPill",
+        "confidencePercent",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private authenticated operator profile document."
+    },
+    "/users/{userId}/desk_config/{configId}": {
+      "schema": { "$ref": "#/entities/VoltGridConfig" },
+      "description": "Operator's synced BESS, arbitrage, solar, and OpenBot configuration documents."
+    },
+    "/users/{userId}/ledger_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/LedgerEntry" },
+      "description": "Operator's synced execution ledger entries across PZU grid and paper equities."
+    },
+    "/users/{userId}/openbot_frames/{frameId}": {
+      "schema": { "$ref": "#/entities/OpenBotFrame" },
+      "description": "Operator's synced OpenBot 3-agent communication bus frames."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "VoltGrid RO",
+  "description": "Romanian OPCOM 15-min PZU spot grid monitor, BESS arbitrage estimator, BVB/NASDAQ energy quotes, and autonomous paper trading agent modeled on YellowGrid Romania VPP.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

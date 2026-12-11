@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-voltgrid-59405fe4-dee1-4ad7-b5f8-ed9fb61f9af8</string>
+    <string name="recaptcha_site_key" translatable="false">6Lfi4EQuAAAAAA7-T5CRueRVaPCP723R0c9HfNM-</string>
+</resources>
